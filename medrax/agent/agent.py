@@ -1,4 +1,5 @@
 import json
+import logging
 import operator
 from pathlib import Path
 from dotenv import load_dotenv
@@ -11,6 +12,8 @@ from langchain_core.language_models import BaseLanguageModel
 from langchain_core.tools import BaseTool
 
 _ = load_dotenv()
+
+logger = logging.getLogger(__name__)
 
 
 class ToolCallLog(TypedDict):
@@ -85,7 +88,7 @@ class Agent:
 
         if self.log_tools:
             self.log_path = Path(log_dir or "logs")
-            self.log_path.mkdir(exist_ok=True)
+            self.log_path.mkdir(parents=True, exist_ok=True)
 
         # Define the agent workflow
         workflow = StateGraph(AgentState)
@@ -100,6 +103,38 @@ class Agent:
         self.workflow = workflow.compile(checkpointer=checkpointer)
         self.tools = {t.name: t for t in tools}
         self.model = model.bind_tools(tools)
+        # Optional per-invocation LLM override (used by the web API so every
+        # end user can bring their own provider/API key).  Set via
+        # config={"configurable": {"llm_override": ChatOpenAI(...)}}.
+        self._llm_override: Optional[Any] = None
+
+    def run_with_llm(self, inputs: Dict[str, Any], config: Dict[str, Any], llm):
+        """Stream a turn using a caller-supplied chat model.
+
+        The supplied model is bound to the same tool set and injected through
+        LangGraph's RunnableConfig, so heavy tools stay shared while the LLM
+        itself is per-user/per-request.
+        """
+        from langchain_core.runnables import RunnableConfig
+
+        base = dict(config or {})
+        configurable = dict(base.get("configurable") or {})
+        configurable["llm_override"] = llm.bind_tools(list(self.tools.values()))
+        base["configurable"] = configurable
+        return self.workflow.stream(inputs, RunnableConfig(**base))
+
+    def _active_model(self):
+        """Resolve the LLM for this node invocation (override wins)."""
+        try:
+            from langgraph.config import get_config  # available in langgraph >= 0.2
+
+            cfg = get_config() or {}
+            override = (cfg.get("configurable") or {}).get("llm_override")
+            if override is not None:
+                return override
+        except Exception:
+            pass
+        return self.model
 
     def process_request(self, state: AgentState) -> Dict[str, List[AnyMessage]]:
         """
@@ -114,7 +149,7 @@ class Agent:
         messages = state["messages"]
         if self.system_prompt:
             messages = [SystemMessage(content=self.system_prompt)] + messages
-        response = self.model.invoke(messages)
+        response = self._active_model().invoke(messages)
         return {"messages": [response]}
 
     def has_tool_calls(self, state: AgentState) -> bool:
@@ -128,7 +163,7 @@ class Agent:
             bool: True if tool calls exist, False otherwise.
         """
         response = state["messages"][-1]
-        return len(response.tool_calls) > 0
+        return bool(getattr(response, "tool_calls", None))
 
     def execute_tools(self, state: AgentState) -> Dict[str, List[ToolMessage]]:
         """
@@ -144,24 +179,28 @@ class Agent:
         results = []
 
         for call in tool_calls:
-            print(f"Executing tool: {call}")
+            logger.info(f"Executing tool: {call['name']} with args: {call['args']}")
             if call["name"] not in self.tools:
-                print("\n....invalid tool....")
+                logger.warning(f"Invalid tool requested: {call['name']}")
                 result = "invalid tool, please retry"
             else:
-                result = self.tools[call["name"]].invoke(call["args"])
+                try:
+                    result = self.tools[call["name"]].invoke(call["args"])
+                except Exception as e:
+                    # Report the failure back to the model instead of crashing the run
+                    logger.exception(f"Tool '{call['name']}' failed: {e}")
+                    result = f"Tool execution failed: {type(e).__name__}: {e}"
 
             results.append(
                 ToolMessage(
                     tool_call_id=call["id"],
                     name=call["name"],
-                    args=call["args"],
                     content=str(result),
                 )
             )
 
         self._save_tool_calls(results)
-        print("Returning to model processing!")
+        logger.info("Returning to model processing!")
 
         return {"messages": results}
 
@@ -175,7 +214,9 @@ class Agent:
         if not self.log_tools:
             return
 
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        # Include microseconds to avoid filename collisions when multiple
+        # tool batches complete within the same second.
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
         filename = self.log_path / f"tool_calls_{timestamp}.json"
 
         logs: List[ToolCallLog] = []
@@ -183,7 +224,9 @@ class Agent:
             log_entry = {
                 "tool_call_id": call.tool_call_id,
                 "name": call.name,
-                "args": call.args,
+                # ToolMessage does not carry the original call args; use
+                # additional_kwargs (populated when available) or None.
+                "args": call.additional_kwargs.get("args"),
                 "content": call.content,
                 "timestamp": datetime.now().isoformat(),
             }
