@@ -1,18 +1,17 @@
 import os
 import warnings
-from typing import *
+from typing import Dict, List, Optional, Tuple
 from dotenv import load_dotenv
 from transformers import logging
 
 from langgraph.checkpoint.memory import MemorySaver
 from langchain_openai import ChatOpenAI
-from langgraph.checkpoint.memory import MemorySaver
-from langchain_openai import ChatOpenAI
+from langchain_core.tools import BaseTool
 
 from interface import create_demo
-from medrax.agent import *
+from medrax.agent import Agent
 from medrax.tools import *
-from medrax.utils import *
+from medrax.utils import load_prompts_from_file
 
 warnings.filterwarnings("ignore")
 logging.set_verbosity_error()
@@ -28,7 +27,7 @@ def initialize_agent(
     model="chatgpt-4o-latest",
     temperature=0.7,
     top_p=0.95,
-    openai_kwargs={}
+    openai_kwargs=None,
 ):
     """Initialize the MedRAX agent with specified tools and configuration.
 
@@ -47,6 +46,11 @@ def initialize_agent(
         Tuple[Agent, Dict[str, BaseTool]]: Initialized agent and dictionary of tool instances
     """
     prompts = load_prompts_from_file(prompt_file)
+    if "MEDICAL_ASSISTANT" not in prompts:
+        raise KeyError(
+            f"Prompt 'MEDICAL_ASSISTANT' not found in {prompt_file}. "
+            f"Available prompts: {sorted(prompts)}"
+        )
     prompt = prompts["MEDICAL_ASSISTANT"]
 
     all_tools = {
@@ -69,15 +73,23 @@ def initialize_agent(
 
     # Initialize only selected tools or all if none specified
     tools_dict = {}
-    tools_to_use = tools_to_use or all_tools.keys()
-    for tool_name in tools_to_use:
-        if tool_name in all_tools:
-            tools_dict[tool_name] = all_tools[tool_name]()
+    requested_tools = list(tools_to_use) if tools_to_use else list(all_tools.keys())
+    for tool_name in requested_tools:
+        if tool_name not in all_tools:
+            raise ValueError(
+                f"Unknown tool '{tool_name}'. Available tools: {sorted(all_tools)}"
+            )
+        tools_dict[tool_name] = all_tools[tool_name]()
 
     checkpointer = MemorySaver()
-    model = ChatOpenAI(model=model, temperature=temperature, top_p=top_p, **openai_kwargs)
+    llm = ChatOpenAI(
+        model=model,
+        temperature=temperature,
+        top_p=top_p,
+        **(openai_kwargs or {}),
+    )
     agent = Agent(
-        model,
+        llm,
         tools=list(tools_dict.values()),
         log_tools=True,
         log_dir="logs",

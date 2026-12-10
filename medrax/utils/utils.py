@@ -93,7 +93,12 @@ def load_system_prompt(
     str: The system prompt combining system prompt and tool information.
     """
     prompts = load_prompts_from_file(system_prompts_file)
-    system_prompt = prompts.get(system_prompt_type, "GENERAL_ASSISTANT")
+    if system_prompt_type not in prompts:
+        raise KeyError(
+            f"Prompt '{system_prompt_type}' not found in {system_prompts_file}. "
+            f"Available prompts: {sorted(prompts)}"
+        )
+    system_prompt = prompts[system_prompt_type]
     tool_prompts = load_tool_prompts(tools, tools_json_path)
 
     return f"{system_prompt}\n\nTools:\n{tool_prompts}".strip()

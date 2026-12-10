@@ -1,4 +1,5 @@
 import json
+import logging
 import operator
 from pathlib import Path
 from dotenv import load_dotenv
@@ -11,6 +12,8 @@ from langchain_core.language_models import BaseLanguageModel
 from langchain_core.tools import BaseTool
 
 _ = load_dotenv()
+
+logger = logging.getLogger(__name__)
 
 
 class ToolCallLog(TypedDict):
@@ -85,7 +88,7 @@ class Agent:
 
         if self.log_tools:
             self.log_path = Path(log_dir or "logs")
-            self.log_path.mkdir(exist_ok=True)
+            self.log_path.mkdir(parents=True, exist_ok=True)
 
         # Define the agent workflow
         workflow = StateGraph(AgentState)
@@ -128,7 +131,7 @@ class Agent:
             bool: True if tool calls exist, False otherwise.
         """
         response = state["messages"][-1]
-        return len(response.tool_calls) > 0
+        return bool(getattr(response, "tool_calls", None))
 
     def execute_tools(self, state: AgentState) -> Dict[str, List[ToolMessage]]:
         """
@@ -144,24 +147,28 @@ class Agent:
         results = []
 
         for call in tool_calls:
-            print(f"Executing tool: {call}")
+            logger.info(f"Executing tool: {call['name']} with args: {call['args']}")
             if call["name"] not in self.tools:
-                print("\n....invalid tool....")
+                logger.warning(f"Invalid tool requested: {call['name']}")
                 result = "invalid tool, please retry"
             else:
-                result = self.tools[call["name"]].invoke(call["args"])
+                try:
+                    result = self.tools[call["name"]].invoke(call["args"])
+                except Exception as e:
+                    # Report the failure back to the model instead of crashing the run
+                    logger.exception(f"Tool '{call['name']}' failed: {e}")
+                    result = f"Tool execution failed: {type(e).__name__}: {e}"
 
             results.append(
                 ToolMessage(
                     tool_call_id=call["id"],
                     name=call["name"],
-                    args=call["args"],
                     content=str(result),
                 )
             )
 
         self._save_tool_calls(results)
-        print("Returning to model processing!")
+        logger.info("Returning to model processing!")
 
         return {"messages": results}
 
@@ -175,7 +182,9 @@ class Agent:
         if not self.log_tools:
             return
 
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        # Include microseconds to avoid filename collisions when multiple
+        # tool batches complete within the same second.
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
         filename = self.log_path / f"tool_calls_{timestamp}.json"
 
         logs: List[ToolCallLog] = []
@@ -183,7 +192,9 @@ class Agent:
             log_entry = {
                 "tool_call_id": call.tool_call_id,
                 "name": call.name,
-                "args": call.args,
+                # ToolMessage does not carry the original call args; use
+                # additional_kwargs (populated when available) or None.
+                "args": call.additional_kwargs.get("args"),
                 "content": call.content,
                 "timestamp": datetime.now().isoformat(),
             }
