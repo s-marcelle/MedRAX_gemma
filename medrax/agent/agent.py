@@ -103,6 +103,38 @@ class Agent:
         self.workflow = workflow.compile(checkpointer=checkpointer)
         self.tools = {t.name: t for t in tools}
         self.model = model.bind_tools(tools)
+        # Optional per-invocation LLM override (used by the web API so every
+        # end user can bring their own provider/API key).  Set via
+        # config={"configurable": {"llm_override": ChatOpenAI(...)}}.
+        self._llm_override: Optional[Any] = None
+
+    def run_with_llm(self, inputs: Dict[str, Any], config: Dict[str, Any], llm):
+        """Stream a turn using a caller-supplied chat model.
+
+        The supplied model is bound to the same tool set and injected through
+        LangGraph's RunnableConfig, so heavy tools stay shared while the LLM
+        itself is per-user/per-request.
+        """
+        from langchain_core.runnables import RunnableConfig
+
+        base = dict(config or {})
+        configurable = dict(base.get("configurable") or {})
+        configurable["llm_override"] = llm.bind_tools(list(self.tools.values()))
+        base["configurable"] = configurable
+        return self.workflow.stream(inputs, RunnableConfig(**base))
+
+    def _active_model(self):
+        """Resolve the LLM for this node invocation (override wins)."""
+        try:
+            from langgraph.config import get_config  # available in langgraph >= 0.2
+
+            cfg = get_config() or {}
+            override = (cfg.get("configurable") or {}).get("llm_override")
+            if override is not None:
+                return override
+        except Exception:
+            pass
+        return self.model
 
     def process_request(self, state: AgentState) -> Dict[str, List[AnyMessage]]:
         """
@@ -117,7 +149,7 @@ class Agent:
         messages = state["messages"]
         if self.system_prompt:
             messages = [SystemMessage(content=self.system_prompt)] + messages
-        response = self.model.invoke(messages)
+        response = self._active_model().invoke(messages)
         return {"messages": [response]}
 
     def has_tool_calls(self, state: AgentState) -> bool:

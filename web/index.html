@@ -1,147 +1,190 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-<meta name="theme-color" content="#1e6fd9" />
-<title>MedRAX</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>MedRAX — AI Medical Imaging Assistant</title>
 <style>
-  /* Mobile-first: single column, stacks to two columns on wide screens */
-  :root { --accent:#1e6fd9; --bg:#f5f7fb; --card:#fff; }
-  * { box-sizing: border-box; }
-  body { margin:0; font-family: system-ui, -apple-system, sans-serif; background:var(--bg); color:#1c2330; }
-  header { background:var(--accent); color:#fff; padding:.75rem 1rem; position:sticky; top:0; z-index:10; }
-  header h1 { margin:0; font-size:1.15rem; }
-  main { display:flex; flex-direction:column; gap:1rem; padding:1rem; max-width:1100px; margin:0 auto; }
-  @media (min-width: 800px) { main { flex-direction:row; align-items:flex-start; } .pane-chat{flex:1} .pane-img{flex:1} }
-  .card { background:var(--card); border-radius:12px; box-shadow:0 1px 4px rgba(0,0,0,.08); padding:1rem; }
-  #log { min-height:40vh; max-height:60vh; overflow-y:auto; display:flex; flex-direction:column; gap:.5rem; }
-  .msg { padding:.6rem .8rem; border-radius:10px; max-width:92%; white-space:pre-wrap; word-break:break-word; font-size:.95rem; }
-  .user { background:#dceaff; align-self:flex-end; }
-  .bot { background:#eef1f6; align-self:flex-start; }
-  .tool { background:#fff7dd; align-self:flex-start; font-size:.85rem; }
-  .err { background:#ffd9d9; align-self:flex-start; }
-  img.preview { max-width:100%; border-radius:8px; }
-  form { display:flex; gap:.5rem; margin-top:.75rem; }
-  input[type=text] { flex:1; padding:.65rem .8rem; border:1px solid #ccd3de; border-radius:10px; font-size:1rem; }
-  button { padding:.65rem 1rem; border:0; border-radius:10px; background:var(--accent); color:#fff; font-size:.95rem; cursor:pointer; }
-  button.secondary { background:#6c7a91; }
-  button:disabled { opacity:.5; }
-  .row { display:flex; gap:.5rem; flex-wrap:wrap; }
+:root{--bg:#0f1420;--panel:#171e2e;--panel2:#1e2740;--text:#e8ecf5;--muted:#93a0b8;--accent:#4f8cff;--ok:#31c48d;--warn:#f0b429;--err:#f0616d;--radius:14px}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:16px/1.55 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--text);min-height:100dvh;display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:10px;padding:12px 16px;background:var(--panel);border-bottom:1px solid #26304a;position:sticky;top:0;z-index:10}
+header h1{font-size:1.05rem;font-weight:700}
+header .tag{font-size:.7rem;color:var(--muted);border:1px solid #2c3654;border-radius:99px;padding:2px 8px}
+.disclaimer{background:#2a2410;color:#ffe9a8;font-size:.78rem;padding:8px 16px;text-align:center;border-bottom:1px solid #45401e}
+main{flex:1;display:flex;flex-direction:column;max-width:900px;width:100%;margin:0 auto}
+#chat{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:12px}
+.msg{max-width:88%;padding:10px 14px;border-radius:var(--radius);white-space:pre-wrap;word-break:break-word}
+.msg.user{align-self:flex-end;background:var(--accent);color:#fff;border-bottom-right-radius:4px}
+.msg.bot{align-self:flex-start;background:var(--panel2);border-bottom-left-radius:4px}
+.msg.tool{align-self:flex-start;background:#12251c;border:1px solid #1f3d2d;color:#a9e8c5;font-size:.85rem;max-width:95%}
+.msg.err{align-self:flex-start;background:#2b1519;border:1px solid #57222c;color:#ffb4bc;font-size:.85rem}
+.msg img{max-width:100%;border-radius:8px;margin-top:6px}
+.thinking{display:inline-flex;gap:4px;align-items:center;color:var(--muted);font-size:.85rem}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--muted);animation:pulse 1s infinite alternate}
+@keyframes pulse{to{opacity:.25}}
+footer{padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:var(--panel);border-top:1px solid #26304a}
+.settings{display:none;gap:10px;flex-wrap:wrap;padding:12px;background:var(--panel);border:1px solid #26304a;border-radius:var(--radius);margin:10px 12px 0}
+.settings.open{display:flex}
+.settings label{font-size:.75rem;color:var(--muted);display:block;margin-bottom:3px}
+.settings .fld{flex:1 1 220px}
+select,input[type=text],input[type=password]{width:100%;padding:10px;border-radius:8px;border:1px solid #2c3654;background:var(--bg);color:var(--text);font-size:.9rem}
+.hint{font-size:.72rem;color:var(--muted);margin-top:3px}
+.row{display:flex;gap:8px;align-items:flex-end}
+button{cursor:pointer;border:none;border-radius:10px;font-size:.95rem;padding:11px 16px;background:var(--panel2);color:var(--text)}
+button.primary{background:var(--accent);color:#fff}
+button.icon{padding:11px 13px}
+#inputrow{display:flex;gap:8px;margin-top:10px}
+#prompt{flex:1;resize:none;min-height:48px;max-height:140px;padding:12px;border-radius:12px;border:1px solid #2c3654;background:var(--bg);color:var(--text);font-size:1rem}
+#preview{display:none;align-items:center;gap:8px;margin-top:8px;font-size:.8rem;color:var(--muted)}
+#preview img{height:44px;border-radius:6px}
+.tabs{display:flex;gap:6px;margin-bottom:8px}
+.tab{font-size:.8rem;padding:6px 12px;border-radius:99px;background:var(--panel2);color:var(--muted);cursor:pointer;border:1px solid transparent}
+.tab.active{color:var(--text);border-color:var(--accent)}
+#help{display:none;padding:14px;background:var(--panel2);border-radius:var(--radius);margin:10px 12px 0;font-size:.88rem}
+#help.open{display:block}
+#help h3{font-size:.95rem;margin:10px 0 4px}
+#help ol,#help ul{padding-left:20px}
+#help code{background:var(--bg);padding:1px 6px;border-radius:5px;font-size:.82rem}
+@media(min-width:800px){header,footer .inner{padding-left:24px;padding-right:24px}}
 </style>
 </head>
 <body>
-<header><h1>🏥 MedRAX — Medical Reasoning Agent</h1></header>
-<main>
-  <section class="card pane-chat">
-    <div id="log"></div>
-    <form id="chatForm">
-      <input id="msg" type="text" placeholder="Ask about the X-ray…" autocomplete="off" required />
-      <button id="sendBtn" type="submit">Send</button>
-    </form>
-    <div class="row" style="margin-top:.5rem">
-      <label style="align-self:center">Token:</label>
-      <input id="token" type="password" placeholder="(if server requires auth)" style="flex:1;min-width:120px" />
-      <button id="newBtn" type="button" class="secondary">New chat</button>
-    </div>
-  </section>
-  <section class="card pane-img">
-    <h3 style="margin-top:0">Image</h3>
-    <div id="imgBox"><em>No image uploaded</em></div>
-    <div class="row" style="margin-top:.75rem">
-      <input id="file" type="file" accept=".png,.jpg,.jpeg,.webp,.bmp,.dcm" hidden />
-      <button id="uploadBtn" type="button">📎 Upload X-Ray / DICOM</button>
-    </div>
-  </section>
-</main>
+<header>
+  <h1>🩻 MedRAX</h1><span class="tag">BYOK · any device</span>
+  <span style="flex:1"></span>
+  <button class="icon" id="btnHelp" title="How to use">❓</button>
+  <button class="icon" id="btnSettings" title="Model & API settings">⚙️</button>
+  <button class="icon" id="btnNew" title="New chat">🗑️</button>
+</header>
+<div class="disclaimer">Research prototype — not a medical device. Always consult a qualified clinician.</div>
+
+<div id="help">
+  <h3>Getting started (bring your own API key)</h3>
+  <ol>
+    <li>Tap ⚙️ <b>Settings</b>, choose a model provider, paste your API key, pick a model.</li>
+    <li>Get a key: OpenAI → platform.openai.com/api-keys · Anthropic → console.anthropic.com · Google → aistudio.google.com/apikey · Groq → console.groq.com/keys · Mistral → console.mistral.ai · OpenRouter → openrouter.ai/keys · DeepSeek → platform.deepseek.com</li>
+    <li>Upload a chest X-ray (PNG/JPEG/WebP/BMP) or DICOM file, then ask questions like “Generate a report”, “Segment the lungs”, “What abnormalities are visible?”.</li>
+  </ol>
+  <h3>Your privacy & security</h3>
+  <ul>
+    <li>Your API key is sent <b>only with each request</b>, never stored on the server, and kept in this browser tab's memory (sessionStorage) — it vanishes when you close the tab.</li>
+    <li>Uploaded images are auto-deleted from the server after a short TTL.</li>
+    <li>Never upload files containing patient identifiers (name, MRN, DOB). De-identify first.</li>
+    <li>Requests are protected by security headers, rate limiting, and strict input validation.</li>
+  </ul>
+  <h3>Tips</h3>
+  <ul>
+    <li>Vision models (GPT-4o, Claude, Gemini, Pixtral, Llama 4) can see the image directly; text-only models rely on the analysis tools.</li>
+    <li>Use “Custom endpoint” for local Ollama/vLLM/Azure if the operator allowlisted it.</li>
+    <li>Long analyses stream live — you'll see each tool result as it completes.</li>
+  </ul>
+</div>
+
+<div class="settings" id="settings">
+  <div class="fld"><label>Provider</label><select id="provider"></select></div>
+  <div class="fld"><label>Model</label><select id="model"></select><input type="text" id="modelFree" style="display:none;margin-top:6px" placeholder="model id e.g. llama3.2-vision"></div>
+  <div class="fld"><label>API key</label><input type="password" id="apiKey" autocomplete="off" spellcheck="false"><div class="hint" id="keyHint"></div></div>
+  <div class="fld" id="baseUrlFld" style="display:none"><label>Base URL (allowlisted)</label><input type="text" id="baseUrl" placeholder="http://localhost:11434/v1"></div>
+  <div class="fld" id="serverTokFld"><label>Server access token <small>(if required)</small></label><input type="password" id="serverToken" autocomplete="off"></div>
+  <div style="flex:1 1 100%" class="row">
+    <button class="primary" id="btnSaveKey">Save for this session</button>
+    <button id="btnForget">Forget keys</button>
+  </div>
+</div>
+
+<main><div id="chat"></div></main>
+
+<footer><div class="inner">
+  <div id="preview"><img id="previewImg" alt=""><span id="previewName"></span><button class="icon" id="btnDropImage">✕</button></div>
+  <div id="inputrow">
+    <button class="icon" id="btnFile" title="Upload image/DICOM">📎</button>
+    <input type="file" id="file" accept=".png,.jpg,.jpeg,.webp,.bmp,.dcm,image/*" hidden>
+    <textarea id="prompt" placeholder="Ask about the image… (Enter to send)"></textarea>
+    <button class="primary" id="btnSend">➤</button>
+  </div>
+</div></footer>
+
 <script>
-const API = location.origin;               // same-origin; change for split deploys
-let sessionId = crypto.randomUUID();
-let imageId = null;
+const $=id=>document.getElementById(id);
+let providers=[], cfg=JSON.parse(sessionStorage.getItem('medrax_cfg')||'{}');
+let sessionId=(sessionStorage.getItem('medrax_sid')||(s=>(sessionStorage.setItem('medrax_sid',s),s))(crypto.randomUUID().replace(/-/g,'')));
+let uploaded=null, busy=false;
 
-const $ = (id) => document.getElementById(id);
-const add = (cls, text) => {
-  const d = document.createElement('div');
-  d.className = 'msg ' + cls;
-  d.textContent = text;
-  $('log').appendChild(d);
-  $('log').scrollTop = $('log').scrollHeight;
-  return d;
-};
-const headers = () => {
-  const h = {};
-  const t = $('token').value.trim();
-  if (t) h['Authorization'] = 'Bearer ' + t;
-  return h;
-};
+async function loadProviders(){
+  const r=await fetch('/providers'); const d=await r.json(); providers=d.providers;
+  $('provider').innerHTML=providers.map(p=>`<option value="${p.id}">${p.label}</option>`).join('');
+  $('provider').value=cfg.provider||'openai'; renderModels(); renderHints();
+}
+function renderModels(){
+  const p=providers.find(x=>x.id===$('provider').value);
+  const free=p.needs_base_url||!p.models.length;
+  $('model').style.display=free?'none':'block'; $('modelFree').style.display=free?'block':'none';
+  if(!free){$('model').innerHTML=p.models.map(m=>`<option value="${m.id}">${m.label}${m.vision?' 👁':''}</option>`).join('');
+    if(cfg.model)$('model').value=cfg.model;}
+  else $('modelFree').value=cfg.model||'';
+  $('baseUrlFld').style.display=p.needs_base_url?'block':'none';
+}
+function renderHints(){const p=providers.find(x=>x.id===$('provider').value);$('keyHint').textContent=p.key_hint||'';$('apiKey').value=cfg.api_key||'';$('baseUrl').value=cfg.base_url||'';$('serverToken').value=cfg.server_token||'';}
+function currentCfg(){const p=providers.find(x=>x.id===$('provider').value);return{provider:$('provider').value,model:p.needs_base_url?$('modelFree').value:$('model').value,api_key:$('apiKey').value.trim(),base_url:p.needs_base_url?$('baseUrl').value.trim():null,server_token:$('serverToken').value.trim()};}
+function saveCfg(){cfg=currentCfg();sessionStorage.setItem('medrax_cfg',JSON.stringify(cfg));}
+function authHeaders(extra={}){const h={...extra};if(cfg.server_token)h['Authorization']='Bearer '+cfg.server_token;return h;}
 
-$('uploadBtn').onclick = () => $('file').click();
-$('file').onchange = async (e) => {
-  const f = e.target.files[0];
-  if (!f) return;
-  add('tool', '⬆️ Uploading ' + f.name + '…');
-  const fd = new FormData(); fd.append('file', f);
-  const r = await fetch(API + '/upload', { method:'POST', headers: headers(), body: fd });
-  if (!r.ok) { add('err', 'Upload failed: HTTP ' + r.status); return; }
-  const j = await r.json();
-  imageId = j.image_id;
-  $('imgBox').innerHTML = '';
-  const img = document.createElement('img');
-  img.className = 'preview';
-  img.src = API + j.display_url;
-  $('imgBox').appendChild(img);
-  add('tool', '✅ Image ready');
-};
+function addMsg(cls,text,img){const d=document.createElement('div');d.className='msg '+cls;d.textContent=text;if(img){const i=new Image();i.src=img;i.alt='upload preview';d.appendChild(i)}$('chat').appendChild(d);$('chat').scrollTop=$('chat').scrollHeight;return d}
 
-$('newBtn').onclick = () => {
-  sessionId = crypto.randomUUID();
-  $('log').innerHTML = '';
-};
+$('btnSettings').onclick=()=>$('settings').classList.toggle('open');
+$('btnHelp').onclick=()=>$('help').classList.toggle('open');
+$('provider').onchange=()=>{renderModels();renderHints()};
+$('btnSaveKey').onclick=()=>{saveCfg();addMsg('tool','✅ Settings saved for this browser session only. Closing the tab erases them.')};
+$('btnForget').onclick=()=>{sessionStorage.removeItem('medrax_cfg');cfg={};renderHints();addMsg('tool','🧹 Keys forgotten from this browser session.')};
+$('btnNew').onclick=async()=>{fetch('/session/'+sessionId,{method:'DELETE',headers:authHeaders()});sessionId=crypto.randomUUID().replace(/-/g,'');sessionStorage.setItem('medrax_sid',sessionId);$('chat').innerHTML='';dropImage();addMsg('bot','New conversation started. Upload an image and ask away.')};
 
-$('chatForm').onsubmit = async (e) => {
-  e.preventDefault();
-  const message = $('msg').value.trim();
-  if (!message) return;
-  add('user', message);
-  $('msg').value = '';
-  $('sendBtn').disabled = true;
-  try {
-    const r = await fetch(API + '/chat', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...headers() },
-      body: JSON.stringify({ session_id: sessionId, message, image_id: imageId }),
-    });
-    if (!r.ok) {
-      let detail = 'HTTP ' + r.status;
-      try { detail = (await r.json()).detail || detail; } catch {}
-      add('err', '❌ ' + detail);
-      return;
-    }
-    // Consume SSE stream
-    const reader = r.body.getReader();
-    const dec = new TextDecoder();
-    let buf = '';
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buf += dec.decode(value, { stream: true });
-      const parts = buf.split('\n\n');
-      buf = parts.pop();
-      for (const p of parts) {
-        if (!p.startsWith('data:')) continue;
-        const ev = JSON.parse(p.slice(5));
-        if (ev.type === 'assistant') add('bot', ev.content);
-        else if (ev.type === 'tool') add('tool', '🔧 ' + ev.name + ': ' + ev.result);
-        else if (ev.type === 'error') add('err', '❌ ' + ev.detail);
-      }
-    }
-  } catch (err) {
-    add('err', 'Network error: ' + err.message);
-  } finally {
-    $('sendBtn').disabled = false;
-    $('msg').focus();
-  }
-};
+$('btnFile').onclick=()=>$('file').click();
+$('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;
+  const fd=new FormData();fd.append('file',f);
+  addMsg('tool','⏳ Uploading '+f.name+' …');
+  try{const r=await fetch('/upload',{method:'POST',headers:authHeaders(),body:fd});
+    if(!r.ok)throw new Error((await r.json()).detail||r.status);
+    uploaded=await r.json();
+    $('preview').style.display='flex';$('previewName').textContent=f.name;
+    $('previewImg').src=uploaded.display_url+(cfg.server_token?'?t='+encodeURIComponent(cfg.server_token):'');
+    document.querySelector('.msg.tool:last-of-type')?.remove();
+    addMsg('tool','🖼️ '+f.name+' ready'+(uploaded.is_dicom?' (DICOM converted)':''));
+  }catch(err){addMsg('err','Upload failed: '+err.message)}
+  e.target.value='';};
+function dropImage(){uploaded=null;$('preview').style.display='none'}
+$('btnDropImage').onclick=dropImage;
+
+async function send(){
+  if(busy)return;
+  const text=$('prompt').value.trim();if(!text)return;
+  const c=currentCfg();
+  if(!c.api_key||!c.model){$('settings').classList.add('open');addMsg('err','⚠️ Set your provider, model and API key first (⚙️ button). See ❓ for links.');return}
+  saveCfg();busy=true;$('btnSend').disabled=true;
+  addMsg('user',text,null);
+  if(uploaded)addMsg('bot','',null).appendChild(Object.assign(new Image(),{src:$('previewImg').src})).parentElement.classList.add('user');
+  $('prompt').value='';
+  const think=addMsg('bot','');think.innerHTML='<span class="thinking"><span class="dot"></span><span class="dot"></span><span class="dot"></span> thinking…</span>';
+  try{
+    const r=await fetch('/chat',{method:'POST',headers:authHeaders({'Content-Type':'application/json'}),
+      body:JSON.stringify({session_id:sessionId,message:text,image_id:uploaded?uploaded.image_id:null,provider:c.provider,api_key:c.api_key,model:c.model,base_url:c.base_url})});
+    if(!r.ok){const j=await r.json().catch(()=>({}));throw new Error(j.detail||('HTTP '+r.status))}
+    think.textContent='';
+    const reader=r.body.getReader(),dec=new TextDecoder();let buf='';
+    for(;;){const{done,value}=await reader.read();if(done)break;buf+=dec.decode(value,{stream:true});
+      const parts=buf.split('\n\n');buf=parts.pop();
+      for(const p of parts){if(!p.startsWith('data: '))continue;let ev;try{ev=JSON.parse(p.slice(6))}catch{continue}
+        if(ev.type==='assistant')addMsg('bot',ev.content);
+        else if(ev.type==='tool'){const el=addMsg('tool','🔧 '+ev.name+': '+String(ev.result).slice(0,2000));if(ev.image_url){const i=new Image();i.src=ev.image_url+(cfg.server_token?'?t='+encodeURIComponent(cfg.server_token):'');i.alt=ev.name+' output';el.appendChild(i)}}
+        else if(ev.type==='error')addMsg('err','⚠️ '+ev.detail);}}
+  }catch(e){addMsg('err','Request failed: '+e.message)}
+  finally{busy=false;$('btnSend').disabled=false;think.remove();$('prompt').focus()}
+}
+$('btnSend').onclick=send;
+$('prompt').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send()}});
+loadProviders();
+if(!cfg.api_key)$('settings').classList.add('open');
 </script>
 </body>
 </html>
