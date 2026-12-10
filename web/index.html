@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="theme-color" content="#1e6fd9" />
+<title>MedRAX</title>
+<style>
+  /* Mobile-first: single column, stacks to two columns on wide screens */
+  :root { --accent:#1e6fd9; --bg:#f5f7fb; --card:#fff; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, sans-serif; background:var(--bg); color:#1c2330; }
+  header { background:var(--accent); color:#fff; padding:.75rem 1rem; position:sticky; top:0; z-index:10; }
+  header h1 { margin:0; font-size:1.15rem; }
+  main { display:flex; flex-direction:column; gap:1rem; padding:1rem; max-width:1100px; margin:0 auto; }
+  @media (min-width: 800px) { main { flex-direction:row; align-items:flex-start; } .pane-chat{flex:1} .pane-img{flex:1} }
+  .card { background:var(--card); border-radius:12px; box-shadow:0 1px 4px rgba(0,0,0,.08); padding:1rem; }
+  #log { min-height:40vh; max-height:60vh; overflow-y:auto; display:flex; flex-direction:column; gap:.5rem; }
+  .msg { padding:.6rem .8rem; border-radius:10px; max-width:92%; white-space:pre-wrap; word-break:break-word; font-size:.95rem; }
+  .user { background:#dceaff; align-self:flex-end; }
+  .bot { background:#eef1f6; align-self:flex-start; }
+  .tool { background:#fff7dd; align-self:flex-start; font-size:.85rem; }
+  .err { background:#ffd9d9; align-self:flex-start; }
+  img.preview { max-width:100%; border-radius:8px; }
+  form { display:flex; gap:.5rem; margin-top:.75rem; }
+  input[type=text] { flex:1; padding:.65rem .8rem; border:1px solid #ccd3de; border-radius:10px; font-size:1rem; }
+  button { padding:.65rem 1rem; border:0; border-radius:10px; background:var(--accent); color:#fff; font-size:.95rem; cursor:pointer; }
+  button.secondary { background:#6c7a91; }
+  button:disabled { opacity:.5; }
+  .row { display:flex; gap:.5rem; flex-wrap:wrap; }
+</style>
+</head>
+<body>
+<header><h1>🏥 MedRAX — Medical Reasoning Agent</h1></header>
+<main>
+  <section class="card pane-chat">
+    <div id="log"></div>
+    <form id="chatForm">
+      <input id="msg" type="text" placeholder="Ask about the X-ray…" autocomplete="off" required />
+      <button id="sendBtn" type="submit">Send</button>
+    </form>
+    <div class="row" style="margin-top:.5rem">
+      <label style="align-self:center">Token:</label>
+      <input id="token" type="password" placeholder="(if server requires auth)" style="flex:1;min-width:120px" />
+      <button id="newBtn" type="button" class="secondary">New chat</button>
+    </div>
+  </section>
+  <section class="card pane-img">
+    <h3 style="margin-top:0">Image</h3>
+    <div id="imgBox"><em>No image uploaded</em></div>
+    <div class="row" style="margin-top:.75rem">
+      <input id="file" type="file" accept=".png,.jpg,.jpeg,.webp,.bmp,.dcm" hidden />
+      <button id="uploadBtn" type="button">📎 Upload X-Ray / DICOM</button>
+    </div>
+  </section>
+</main>
+<script>
+const API = location.origin;               // same-origin; change for split deploys
+let sessionId = crypto.randomUUID();
+let imageId = null;
+
+const $ = (id) => document.getElementById(id);
+const add = (cls, text) => {
+  const d = document.createElement('div');
+  d.className = 'msg ' + cls;
+  d.textContent = text;
+  $('log').appendChild(d);
+  $('log').scrollTop = $('log').scrollHeight;
+  return d;
+};
+const headers = () => {
+  const h = {};
+  const t = $('token').value.trim();
+  if (t) h['Authorization'] = 'Bearer ' + t;
+  return h;
+};
+
+$('uploadBtn').onclick = () => $('file').click();
+$('file').onchange = async (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  add('tool', '⬆️ Uploading ' + f.name + '…');
+  const fd = new FormData(); fd.append('file', f);
+  const r = await fetch(API + '/upload', { method:'POST', headers: headers(), body: fd });
+  if (!r.ok) { add('err', 'Upload failed: HTTP ' + r.status); return; }
+  const j = await r.json();
+  imageId = j.image_id;
+  $('imgBox').innerHTML = '';
+  const img = document.createElement('img');
+  img.className = 'preview';
+  img.src = API + j.display_url;
+  $('imgBox').appendChild(img);
+  add('tool', '✅ Image ready');
+};
+
+$('newBtn').onclick = () => {
+  sessionId = crypto.randomUUID();
+  $('log').innerHTML = '';
+};
+
+$('chatForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const message = $('msg').value.trim();
+  if (!message) return;
+  add('user', message);
+  $('msg').value = '';
+  $('sendBtn').disabled = true;
+  try {
+    const r = await fetch(API + '/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers() },
+      body: JSON.stringify({ session_id: sessionId, message, image_id: imageId }),
+    });
+    if (!r.ok) {
+      let detail = 'HTTP ' + r.status;
+      try { detail = (await r.json()).detail || detail; } catch {}
+      add('err', '❌ ' + detail);
+      return;
+    }
+    // Consume SSE stream
+    const reader = r.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const parts = buf.split('\n\n');
+      buf = parts.pop();
+      for (const p of parts) {
+        if (!p.startsWith('data:')) continue;
+        const ev = JSON.parse(p.slice(5));
+        if (ev.type === 'assistant') add('bot', ev.content);
+        else if (ev.type === 'tool') add('tool', '🔧 ' + ev.name + ': ' + ev.result);
+        else if (ev.type === 'error') add('err', '❌ ' + ev.detail);
+      }
+    }
+  } catch (err) {
+    add('err', 'Network error: ' + err.message);
+  } finally {
+    $('sendBtn').disabled = false;
+    $('msg').focus();
+  }
+};
+</script>
+</body>
+</html>
